@@ -172,9 +172,10 @@ Two timelines are kept apart:
 **Record time**
 
 - **DB-TP-10** Each version MUST state its record time with
-  `prov:generatedAtTime`: the time tier 1 accepted it, as an `xsd:dateTime` in
-  UTC with at least millisecond precision. It MUST be set before signing, so
-  the proof covers it (DB-T1-40).
+  `prov:generatedAtTime`: the time mimerklient signed it (interfaces.md
+  IF-SIG-08), as an `xsd:dateTime` in UTC with at least millisecond precision.
+  It MUST be set before signing, so the proof covers it (DB-T1-40). Tier 1
+  MUST also store the time it accepted the version.
 - **DB-TP-11** A version MUST NOT state when its own record time ends, because
   it is signed and can't be changed (DB-T1-49). Its record time ends when a
   later version replaces it, and tiers derive this from the version chain.
@@ -294,8 +295,9 @@ the source of truth for the model until it has been re-defined in LinkML
 
 ### 3.6 Signing (Data Integrity)
 
-Documents written in tier 1 are signed so that their content and origin can be
-proven later, for example for payments. Signatures follow *Verifiable
+Documents are signed by the application that writes them, through
+mimerklient, before they reach tier 1 (interfaces.md section 6). This lets
+their content and origin be proven later, for example for payments. Signatures follow *Verifiable
 Credential Data Integrity 1.0* (W3C Recommendation, 2025-05-15,
 <https://www.w3.org/TR/vc-data-integrity/>), with a cryptosuite from one of
 the W3C Recommendations that build on it (*Data Integrity EdDSA
@@ -303,10 +305,11 @@ Cryptosuites v1.0* or *Data Integrity ECDSA Cryptosuites v1.0*).
 
 **Signing on write**
 
-- **DB-T1-40** Every JSON-LD document MUST be signed with a Data Integrity
-  `proof` as part of the tier 1 write, in the same transaction that stores it
-  and queues it for tier 2 (DB-T1-11). A document MUST NOT be stored or queued
-  without a valid proof.
+- **DB-T1-40** Every JSON-LD document MUST carry a Data Integrity `proof`
+  when it is written to tier 1, signed by the writing application through
+  mimerklient. The tier 1 service MUST verify the proof in the same
+  transaction that stores the document and queues it for tier 2 (DB-T1-11). A
+  document MUST NOT be stored or queued without a valid proof.
 - **DB-T1-41** Each proof MUST have `type` set to `DataIntegrityProof` and
   MUST include `cryptosuite`, `created`, `verificationMethod`, `proofPurpose`
   and `proofValue`. Proofs for actions that a party agrees to,
@@ -334,7 +337,9 @@ Cryptosuites v1.0* or *Data Integrity ECDSA Cryptosuites v1.0*).
   documents need which signers is open (Q14).
 - **DB-T1-46** Private signing keys MUST be kept in an HSM or an external key
   management service, and MUST NOT be readable by the database or by
-  application pods. Each satellite MUST have its own keys.
+  application pods; applications sign by asking that service to sign
+  (interfaces.md IF-SIG-03). Each application and each satellite MUST have
+  its own keys.
 - **DB-T1-47** Keys MUST be rotatable without re-signing stored documents.
   Retired and revoked keys, with the dates they were valid, MUST stay
   resolvable for as long as any document signed with them is kept, so old
@@ -364,7 +369,8 @@ Services read and write tier 1 through a Java client library based on
 is a typed REST client for Försäkringskassan's Mimer API (Java 21, MIT
 licence). We fork it and point it at a tier 1 service that runs on top of
 PostgreSQL. PostgreSQL stays the store, so the requirements in sections
-3.1–3.6 still apply.
+3.1–3.6 still apply. The client's role in the inner loop, including lazy
+migration and signing, is described in interfaces.md.
 
 As of 2026-12 (version 2.1.0), the upstream library has no configuration for
 authentication or TLS, no retry or idempotency handling, and no reads of
@@ -399,8 +405,9 @@ below cover these gaps.
   MUST be configurable and MUST use backoff.
 - **DB-T1-66** The client MUST send and receive JSON-LD documents (DB-LD-01),
   with their signatures (DB-T1-40) and temporal provenance (DB-TP-01). The
-  tier 1 service MUST validate, sign and store them; the client MUST NOT need
-  access to signing keys (DB-T1-46).
+  client MUST sign documents before sending them, without being able to read
+  the signing keys (DB-T1-46, interfaces.md section 6). The tier 1 service
+  MUST validate, verify and store them.
 - **DB-T1-67** The client MUST support reading an entity's current version,
   a given version by its IRI, and the version history (DB-TP-02, DB-TP-03).
 - **DB-T1-68** Every request MUST carry who is calling and why, so that the
@@ -515,15 +522,16 @@ as it was written, so every state a process has been in can be read back.
 ## 6. Data flow (proposed)
 
 ```
-[Services] --mimerklient (REST)--> [Tier 1 service]
+[Services] --mimerklient (sign, REST)--> [Tier 1 service]
                                           |
 [Satellite: Tier 1 Postgres] --outbox/sync--> [Tier 2 RustFS] --n10s ingest--> [Tier 3 Neo4j]
         ^                                           |
         +------- reference data (optional) ---------+
 ```
 
-All arrows carry JSON-LD documents. Documents are signed in tier 1 when they
-are written (section 3.6) and keep their proofs on the way to tier 2.
+All arrows carry JSON-LD documents. Documents are signed by mimerklient
+before they are written to tier 1 (section 3.6) and keep their proofs on the
+way to tier 2.
 
 ## 7. Open questions
 

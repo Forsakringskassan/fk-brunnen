@@ -207,6 +207,25 @@ Two timelines are kept apart:
   version that holds the data, in every tier, including history in the
   knowledge graph.
 
+### 2.4 Data model
+
+The domain data model is currently defined as Java classes (POJOs) in
+<https://github.com/Forsakringskassan/rimfrost-datamodels>. That repository is
+the source of truth for the model until it has been re-defined in LinkML
+(<https://linkml.io/>).
+
+- **DB-DM-01** The data model MUST be re-defined as a LinkML schema. The
+  POJOs in rimfrost-datamodels are the starting point for this work.
+- **DB-DM-02** Once the LinkML schema exists, it MUST be the single source of
+  truth for the model. The JSON-LD contexts (DB-LD-03), our vocabulary
+  (DB-LD-05) and the Java classes SHOULD be generated from it rather than
+  maintained by hand.
+- **DB-DM-03** The personal-data markings (DB-DP-01), purpose and retention
+  information (DB-DP-02) and valid-time information (DB-TP-20) SHOULD be
+  recorded in the LinkML schema, so they are kept together with the model.
+- **DB-DM-04** Until the migration is done, the POJOs and the LinkML schema
+  MUST NOT drift apart. When and how the switch happens is open (Q18).
+
 ## 3. Tier 1: PostgreSQL (operational)
 
 ### 3.1 Packaging and deployment
@@ -216,7 +235,8 @@ Two timelines are kept apart:
 - **DB-T1-02** The module MUST install into an OpenShift cluster that has no
   tier 2 or tier 3 components.
 - **DB-T1-03** The module MUST hold the Postgres instance, its schema
-  migrations, and any service that syncs with tier 2.
+  migrations, the tier 1 service API (section 3.7), and any service that syncs
+  with tier 2.
 - **DB-T1-04** The module SHOULD use a Kubernetes Postgres operator (for
   example CloudNativePG or Crunchy PGO) for HA, failover and backups.
 - **DB-T1-05** The module MUST be versioned separately, and its compatibility
@@ -337,6 +357,62 @@ Cryptosuites v1.0* or *Data Integrity ECDSA Cryptosuites v1.0*).
   electronic signatures under eIDAS, (EU) No 910/2014 as amended by
   (EU) 2024/1183, and what PSD2 requires for payments (see Q16).
 
+### 3.7 Client API (mimerklient)
+
+Services read and write tier 1 through a Java client library based on
+<https://github.com/Forsakringskassan/rimfrost-mimerklient>. Today that library
+is a typed REST client for Försäkringskassan's Mimer API (Java 21, MIT
+licence). We fork it and point it at a tier 1 service that runs on top of
+PostgreSQL. PostgreSQL stays the store, so the requirements in sections
+3.1–3.6 still apply.
+
+As of 2026-12 (version 2.1.0), the upstream library has no configuration for
+authentication or TLS, no retry or idempotency handling, and no reads of
+history. Its documentation examples use plain `http://`. The requirements
+below cover these gaps.
+
+**API and compatibility**
+
+- **DB-T1-60** Services MUST read and write tier 1 only through the tier 1
+  service API, and SHOULD use the forked client library to do so. Only the
+  tier 1 service MAY connect to PostgreSQL directly (DB-GEN-02).
+- **DB-T1-61** The tier 1 service SHOULD stay compatible with the Mimer API V2
+  operations that the upstream client uses (store a delivery, fetch a delivery,
+  list deliveries), so existing consumers can move to tier 1 by changing only
+  their configuration. Where full compatibility is not possible, the
+  differences MUST be documented.
+- **DB-T1-62** The client library MUST be versioned with semantic versioning,
+  and released separately from the tier 1 module. A compatibility matrix
+  between client versions and tier 1 service versions MUST be kept up to date
+  (DB-T1-05).
+
+**What the fork adds**
+
+- **DB-T1-63** The client MUST use TLS for every connection (DB-GEN-04), and
+  MUST refuse plain `http://` endpoints outside local development.
+- **DB-T1-64** The client MUST authenticate to the tier 1 service, using
+  credentials from Kubernetes Secrets or an external secret store
+  (DB-GEN-05). The tier 1 service MUST use the caller's identity to enforce
+  role-based access (DB-DP-32).
+- **DB-T1-65** Every write MUST carry an idempotency key, so the client can
+  retry safely after a timeout without storing a duplicate (DB-T1-13). Retries
+  MUST be configurable and MUST use backoff.
+- **DB-T1-66** The client MUST send and receive JSON-LD documents (DB-LD-01),
+  with their signatures (DB-T1-40) and temporal provenance (DB-TP-01). The
+  tier 1 service MUST validate, sign and store them; the client MUST NOT need
+  access to signing keys (DB-T1-46).
+- **DB-T1-67** The client MUST support reading an entity's current version,
+  a given version by its IRI, and the version history (DB-TP-02, DB-TP-03).
+- **DB-T1-68** Every request MUST carry who is calling and why, so that the
+  tier 1 service can log access to personal data (DB-DP-31). The upstream
+  metadata fields (sender, correlation ID and similar) SHOULD be reused for
+  this where they fit.
+- **DB-T1-69** The client MUST expose metrics (request count, latency, errors,
+  retries) and propagate trace context, so that calls can be followed across
+  services (DB-GEN-06).
+- **DB-T1-70** The client MUST have tests for serialisation and error handling,
+  and integration tests against a running tier 1 service.
+
 ## 4. Tier 2: RustFS (long-term storage)
 
 - **DB-T2-01** Tier 2 MUST expose an S3-compatible API. Clients MUST use only
@@ -409,6 +485,8 @@ Cryptosuites v1.0* or *Data Integrity ECDSA Cryptosuites v1.0*).
 ## 6. Data flow (proposed)
 
 ```
+[Services] --mimerklient (REST)--> [Tier 1 service]
+                                          |
 [Satellite: Tier 1 Postgres] --outbox/sync--> [Tier 2 RustFS] --n10s ingest--> [Tier 3 Neo4j]
         ^                                           |
         +------- reference data (optional) ---------+
@@ -451,3 +529,11 @@ are written (section 3.6) and keep their proofs on the way to tier 2.
 - **Q17** Which terms do we use for valid time (DB-TP-20): schema.org
   `validFrom`/`validThrough`, an OWL-Time interval, or terms of our own? Which
   data types have valid time? This is part of the data inventory (Q1).
+- **Q18** When is the data model in rimfrost-datamodels re-defined in LinkML
+  (DB-DM-01)? Do the Java classes then get generated from the LinkML schema,
+  and does the LinkML schema live in rimfrost-datamodels or in a repository of
+  its own?
+- **Q19** Where does the fork of rimfrost-mimerklient live, and what is it
+  called? Do we keep it in step with upstream and offer changes back, or let it
+  diverge? Does the client keep using the models from rimfrost-datamodels, or
+  the classes generated from the LinkML schema (DB-DM-02)?

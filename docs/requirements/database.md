@@ -420,6 +420,55 @@ below cover these gaps.
 - **DB-T1-70** The client MUST have tests for serialisation and error handling,
   and integration tests against a running tier 1 service.
 
+### 3.8 Rehydration from tier 2
+
+Versions archived to tier 2 MAY be removed from tier 1 (DB-T1-20). When an
+application later needs one of them, for example because a closed case is
+reopened, the tier 1 service fetches it from tier 2 and stores it in tier 1
+again. This is **rehydration**. A rehydrated version is the same signed
+document, in the schema version it was written in. Moving it to the reading
+application's schema version is done by mimerklient on read, like any other
+stored document (interfaces.md section 3.4).
+
+- **DB-T1-80** When the tier 1 service is asked for a version or an entity
+  that it no longer holds, it MUST look it up in tier 2 and, if found,
+  rehydrate it and answer the request. Applications MUST NOT need a separate
+  call or a different API to read archived data. The tier 1 service MAY also
+  offer an explicit call to rehydrate entities ahead of use (for example a
+  whole case), so that later reads are fast.
+- **DB-T1-81** Only the tier 1 service MAY read tier 2 for rehydration
+  (DB-GEN-02). It MUST use a credential that can only read (DB-T2-08), limited
+  to the prefixes the installation or satellite may read.
+- **DB-T1-82** A rehydrated version MUST be stored exactly as it is held in
+  tier 2, with its proofs (DB-T2-11) and in its original schema version. The
+  tier 1 service MUST NOT upcast, re-sign or otherwise change it (DB-T1-49,
+  interfaces.md IF-MIG-01).
+- **DB-T1-83** The tier 1 service MUST verify the proofs of a version before it
+  stores it as rehydrated (DB-T1-48), using the keys archived in tier 2 if they
+  are no longer resolvable elsewhere (DB-T2-11). A version that fails
+  verification MUST NOT be stored or returned, and the failure MUST be logged.
+- **DB-T1-84** Rehydrating an entity MUST bring back its latest versions too
+  (every head of the version chain, including conflicting versions,
+  DB-TP-04), not only the version asked for. Otherwise tier 1 could not tell
+  whether a write is based on the current version (interfaces.md IF-IL-04).
+- **DB-T1-85** Rehydrated versions MUST be marked as such, with the time they
+  were rehydrated, kept apart from their record time (DB-TP-10). They MUST NOT
+  be queued for tier 2 again (DB-T1-11), since tier 2 already holds them.
+  A new version written on top of a rehydrated one is an ordinary write and is
+  queued as usual.
+- **DB-T1-86** Rehydration MUST NOT extend a retention period (DB-DP-22).
+  Rehydrated versions MUST be removed from tier 1 again after a configurable
+  time without use, and in any case when the retention period of the data
+  ends. Rehydration MUST NOT bring back data that has been erased or whose
+  processing is restricted (DB-DP-12, DB-DP-13).
+- **DB-T1-87** Reads that rehydrate MUST go through the same access control and
+  access logging as any other read (DB-DP-31, DB-DP-32). Access to the
+  version is decided before it is fetched from tier 2.
+- **DB-T1-88** If tier 2 cannot be reached (DB-T1-10) or sync is turned off
+  (DB-T1-15), a read of a version that is only in tier 2 MUST fail with an
+  error that says the data is archived and not available right now, distinct
+  from "not found".
+
 ## 4. Tier 2: RustFS (long-term storage)
 
 - **DB-T2-01** Tier 2 MUST expose an S3-compatible API. Clients MUST use only
@@ -474,6 +523,10 @@ as it was written, so every state a process has been in can be read back.
   restriction (DB-DP-12). Removals MUST be done by a separate role used only
   for this, and each removal MUST be logged with what, when, why and on what
   legal basis, without keeping the removed data (Q11).
+- **DB-T2-17** It MUST be possible to find a version in tier 2 by its version
+  IRI, and the versions of an entity by its entity IRI, without scanning the
+  whole store, so that tier 1 can rehydrate them (DB-T1-80). How object keys
+  or an index are laid out for this depends on Q3.
 
 ## 5. Tier 3: Neo4j (knowledge graph)
 
@@ -526,12 +579,12 @@ as it was written, so every state a process has been in can be read back.
                                           |
 [Satellite: Tier 1 Postgres] --outbox/sync--> [Tier 2 RustFS] --n10s ingest--> [Tier 3 Neo4j]
         ^                                           |
-        +------- reference data (optional) ---------+
+        +--- rehydration, reference data (opt.) ----+
 ```
 
 All arrows carry JSON-LD documents. Documents are signed by mimerklient
 before they are written to tier 1 (section 3.6) and keep their proofs on the
-way to tier 2.
+way to tier 2, and on the way back when they are rehydrated (section 3.8).
 
 ## 7. Open questions
 

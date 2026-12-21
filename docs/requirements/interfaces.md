@@ -42,10 +42,15 @@ applications:
            +-----------+-----------+
                        | REST over TLS
                [Tier 1 service] --- PostgreSQL
+                       ^
+                       | rehydrate (archived versions)
+                 [Tier 2 RustFS]
 ```
 
 Syncing to tier 2, ingesting into tier 3 and sharing with other organisations
-are not part of the inner loop. They are covered by database.md. Reading from
+are not part of the inner loop. They are covered by database.md. Reading
+archived versions back from tier 2 is part of it, but happens behind the
+tier 1 service (section 3.4). Reading from
 the knowledge graph in tier 3 goes through a GraphQL API (section 9).
 
 All interfaces use the same security model: callers authenticate with
@@ -131,6 +136,37 @@ JSON-LD, adds temporal provenance, signs the result and sends it to tier 1.
   migrated form, the result MUST be a new version in the application's schema
   version, pointing to the version that was read (IF-IL-04). The old version
   MUST stay as it is (DB-T1-49).
+
+### 3.4 Reading archived data
+
+A version that has been archived to tier 2 and removed from tier 1 is
+rehydrated by the tier 1 service when it is read (database.md section 3.8).
+It comes back in the schema version it was written in, however old.
+mimerklient then upcasts it to the schema version the calling application is
+built against, one step at a time. For example, an application built against
+schema version 21 that reads a version stored in schema version 12 gets it
+upcast 12 → 13 → … → 21 (IF-MIG-11).
+
+- **IF-MK-30** Reading archived data MUST work like any other read: the same
+  calls, the same verification (IF-MK-10) and the same lazy migration
+  (section 4). Applications MUST NOT need to know whether a version came from
+  tier 1 or was rehydrated from tier 2 (IF-IL-03).
+- **IF-MK-31** mimerklient MUST be able to upcast from every schema version
+  that may still be held in tier 2, not only from the versions in use in
+  tier 1. Upcast specifications (IF-MIG-10) and pinned contexts (IF-MK-06)
+  for a schema version MUST therefore be kept in every mimerklient release
+  for as long as any document stored in that version is kept in tier 2 (see
+  Q2).
+- **IF-MK-32** What a read returns (IF-MK-11) MUST also say whether the version
+  was rehydrated.
+- **IF-MK-33** Reads that rehydrate can be much slower than ordinary reads,
+  since tier 2 is tuned for cost, not latency (DB-T2-02). mimerklient MUST let
+  the application set a separate timeout for them, and SHOULD offer the
+  explicit rehydration call (DB-T1-80) so that a process can fetch what it
+  needs ahead of time.
+- **IF-MK-34** When archived data is not available (DB-T1-88), mimerklient MUST
+  report it as its own error type, apart from "not found" (IF-APP-03), so that
+  a process can wait and retry.
 
 ## 4. Lazy migration
 
@@ -298,8 +334,9 @@ DB-T1-40, DB-T1-66 and DB-TP-10 there are written for this.
   does persist is covered by the data protection requirements in
   database.md 2.2.
 - **IF-APP-03** mimerklient MUST report conflicts (IF-IL-04), failed
-  verification (IF-MK-10) and unsupported schema versions (IF-MIG-14) as
-  separate error types, so that BPMN error events can handle each one.
+  verification (IF-MK-10), unsupported schema versions (IF-MIG-14) and
+  archived data that is not available (IF-MK-34) as separate error types, so
+  that BPMN error events can handle each one.
 - **IF-APP-04** The idempotency key of a write (DB-T1-65) SHOULD be derived
   from the process instance and step, so that a step Kogito runs again after a
   crash does not write a second version.
@@ -405,7 +442,9 @@ reading only.
   (IF-MK-20)?
 - **Q2** When a schema version is retired, are its stored documents ever
   migrated for good? If so, they would have to be written as new versions and
-  signed again, since signed versions cannot change (DB-T1-49).
+  signed again, since signed versions cannot change (DB-T1-49). If not, every
+  mimerklient release must carry upcasts from versions that may be decades
+  old (IF-MK-31).
 - **Q3** Which Java releases must mimerklient support besides the current LTS?
   Upstream rimfrost-mimerklient targets Java 21, and applications outside
   rimfrost may not be on Java 25.
@@ -414,8 +453,9 @@ reading only.
 - **Q5** Does rimfrost sign only as itself, or also on behalf of the case
   officer who made a decision? This is part of database.md Q13.
 - **Q6** Which other interfaces outside the inner loop need their own
-  section here, for example reading from tier 2 or sharing with other
-  organisations?
+  section here, for example sharing with other organisations? Reading
+  archived data through tier 1 is covered by section 3.4; direct reads of
+  tier 2 by other services are not.
 - **Q7** Which OIDC provider do we use? Is there an existing one at
   Försäkringskassan that we must use?
 - **Q8** How do satellites authenticate callers while disconnected

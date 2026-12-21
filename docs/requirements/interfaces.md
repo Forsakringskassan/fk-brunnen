@@ -41,7 +41,7 @@ applications:
            |  sign / verify        |
            +-----------+-----------+
                        | REST over TLS
-               [Tier 1 service] --- PostgreSQL
+               [fk-bifrost] --- PostgreSQL
                        ^
                        | rehydrate (archived versions)
                  [Tier 2 RustFS]
@@ -50,7 +50,7 @@ applications:
 Syncing to tier 2, ingesting into tier 3 and sharing with other organisations
 are not part of the inner loop. They are covered by database.md. Reading
 archived versions back from tier 2 is part of it, but happens behind the
-tier 1 service (section 3.4). Reading from
+fk-bifrost (section 3.4). Reading from
 the knowledge graph in tier 3 goes through a GraphQL API (section 9).
 
 All interfaces use the same security model: callers authenticate with
@@ -60,7 +60,7 @@ All interfaces use the same security model: callers authenticate with
 ## 2. Inner loop
 
 - **IF-IL-01** Applications in the inner loop MUST read and write tier 1 only
-  through mimerklient. They MUST NOT call the tier 1 service API directly or
+  through mimerklient. They MUST NOT call the fk-bifrost API directly or
   connect to PostgreSQL. For these applications this tightens DB-T1-60 from
   SHOULD to MUST.
 - **IF-IL-02** Every document an application writes in the inner loop MUST be
@@ -140,7 +140,7 @@ JSON-LD, adds temporal provenance, signs the result and sends it to tier 1.
 ### 3.4 Reading archived data
 
 A version that has been archived to tier 2 and removed from tier 1 is
-rehydrated by the tier 1 service when it is read (database.md section 3.8).
+rehydrated by fk-bifrost when it is read (database.md section 3.8).
 It comes back in the schema version it was written in, however old.
 mimerklient then upcasts it to the schema version the calling application is
 built against, one step at a time. For example, an application built against
@@ -235,7 +235,7 @@ LinkML language for transformations between schemas.
   application's data to our schema and back gives the same data.
 - **IF-MIG-23** A remapping SHOULD include only the properties the process
   needs (DB-DP-03). Remapping MUST NOT be used as access control: what an
-  application may read is decided by the tier 1 service (DB-DP-32).
+  application may read is decided by fk-bifrost (DB-DP-32).
 - **IF-MIG-24** A target slot derived from a personal-data slot MUST be marked
   as personal data, with at least the same category (DB-DP-01). The generator
   MUST check this.
@@ -291,7 +291,7 @@ The language stays the same; only the way it is run is new.
 ## 6. Signing
 
 mimerklient signs documents in the application that writes them, instead of
-the tier 1 service signing them. Signatures follow database.md section 3.6;
+fk-bifrost signing them. Signatures follow database.md section 3.6;
 DB-T1-40, DB-T1-66 and DB-TP-10 there are written for this.
 
 - **IF-SIG-01** mimerklient MUST sign every document it writes with a Data
@@ -307,16 +307,16 @@ DB-T1-40, DB-T1-66 and DB-TP-10 there are written for this.
   (verification method), so a proof shows which application wrote the
   document. Whether proofs must also identify a person is open (database.md
   Q13, and Q5 below).
-- **IF-SIG-05** The tier 1 service MUST verify every proof in the same
+- **IF-SIG-05** fk-bifrost MUST verify every proof in the same
   transaction that stores the document (DB-T1-40). It MUST check that the
   verification method belongs to the authenticated caller (DB-T1-64), so one
   application cannot sign as another.
-- **IF-SIG-06** The tier 1 service MAY add its own seal as a second proof,
+- **IF-SIG-06** fk-bifrost MAY add its own seal as a second proof,
   pointing to the application's proof with `previousProof` (DB-T1-45).
 - **IF-SIG-07** mimerklient MUST look up verification methods, including
   retired keys (DB-T1-47), only through a configured, trusted resolver.
 - **IF-SIG-08** mimerklient MUST set the record time (`prov:generatedAtTime`,
-  DB-TP-10) when it signs. The tier 1 service MUST reject a document whose
+  DB-TP-10) when it signs. fk-bifrost MUST reject a document whose
   record time differs from its own clock by more than a configured tolerance.
 - **IF-SIG-09** The signing backend MUST be pluggable, so that tests can use
   software keys. Configurations that use software keys MUST be refused in
@@ -356,8 +356,8 @@ DB-T1-40, DB-T1-66 and DB-TP-10 there are written for this.
 
 ## 8. Authentication and authorisation
 
-These requirements apply to every interface in this document: the tier 1
-service API used by mimerklient and the GraphQL API for the knowledge graph.
+These requirements apply to every interface in this document: the
+fk-bifrost API used by mimerklient and the GraphQL API for the knowledge graph.
 They are how DB-T1-64 and DB-DP-32 are met.
 
 ### 8.1 Authentication (OIDC)
@@ -377,7 +377,7 @@ They are how DB-T1-64 and DB-DP-32 are met.
   or private keys MUST come from Kubernetes Secrets or an external secret
   store (DB-GEN-05).
 - **IF-SEC-06** The identity in the token is the authenticated caller in
-  IF-SIG-05: the tier 1 service MUST check that a document's verification
+  IF-SIG-05: fk-bifrost MUST check that a document's verification
   method belongs to the client that sent it.
 - **IF-SEC-07** A satellite (database.md section 3.2) MUST be able to
   authenticate callers while it is cut off from the central installation.

@@ -1,4 +1,4 @@
-# Module: Tier 1 service
+# Module: fk-bifrost
 
 Status: Draft
 Last updated: 2026-12-21
@@ -7,8 +7,8 @@ The key words MUST, SHOULD and MAY are used as in RFC 2119.
 
 ## 1. Overview
 
-The tier 1 service is the first application in fk-brunnen. It is the service
-that mimerklient talks to (database.md section 3.7, interfaces.md section 3).
+fk-bifrost is the tier 1 service and the first application in fk-brunnen.
+It is the service that mimerklient talks to (database.md section 3.7, interfaces.md section 3).
 It sits in front of the tier 1 PostgreSQL database and is the only component
 that may connect to it (DB-T1-60).
 
@@ -19,7 +19,7 @@ The first release (R1) lets applications:
    chose and sent with them.
 
 ```
- [Application] --mimerklient (sign, REST over TLS)--> [Tier 1 service] --JDBC/TLS--> [PostgreSQL]
+ [Application] --mimerklient (sign, REST over TLS)--> [fk-bifrost] --JDBC/TLS--> [PostgreSQL]
                                                           |
                                                     [OIDC provider]
 ```
@@ -382,6 +382,5 @@ temporary deviation. Because of it:
 - **Q6** What is the profile directory, who owns it, and what does it hold
   (applications, people, roles, verification methods)? It is needed for
   authorisation and to replace T1S-SEC-03.
-- **Q7** Where does the service's code live: in this repository (for example
-  under `services/tier1/`) or in a repository of its own? And what is the
-  service called?
+- **Q7** Where does the service's code live: in this repository (R1 lives
+  under `services/fk-bifrost/`) or in a repository of its own?

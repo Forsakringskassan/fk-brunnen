@@ -12,7 +12,7 @@ fk-brunnen stores data in three tiers, each backed by its own database:
 | Tier | Technology | Role | Data characteristics |
 |------|------------|------|----------------------|
 | 1 | PostgreSQL | Operational store | Hot, transactional, low latency |
-| 2 | RustFS (S3-compatible) | Long-term storage | Cold, large volume, low cost per GB |
+| 2 | RustFS (S3-compatible) | Long-term storage | Cold, large volume, low cost per GB, append-only |
 | 3 | Neo4j | Knowledge graph | Relationships and derived knowledge |
 
 Tier 1 is packaged as a standalone module so it can run as a **satellite**: an
@@ -437,6 +437,36 @@ below cover these gaps.
 - **DB-T2-08** Access MUST be controlled per bucket or prefix with
   least-privilege credentials, one set per satellite and one per service.
 - **DB-T2-09** Data at rest MUST be encrypted.
+
+**Append-only log**
+
+Tier 2 is an append-only log. It keeps every version of every entity exactly
+as it was written, so every state a process has been in can be read back.
+
+- **DB-T2-12** Tier 2 MUST be append-only. Each version (DB-TP-02) MUST be
+  written as a new object, or as a new entry in a new batch object (Q3). Once
+  written, an object MUST NOT be overwritten, changed or replaced. A change of
+  state MUST be stored as a new version, never by updating an existing object.
+- **DB-T2-13** An object key MUST be written once and never reused. A write to
+  a key that already exists MUST NOT replace the object: if the content is the
+  same, the write is a no-op (DB-T1-13); if it differs, it MUST be rejected and
+  logged. Clients SHOULD enforce this with conditional writes
+  (`If-None-Match: *`) where the backend supports them.
+- **DB-T2-14** Every version that reaches tier 2 MUST be kept, including
+  replaced versions, conflicting versions (DB-TP-04) and versions that end an
+  entity (DB-TP-30). It MUST be possible to read the full, ordered history of
+  any entity from tier 2 alone, without tier 1 or tier 3.
+- **DB-T2-15** Satellite and service credentials (DB-T2-08) MUST allow only
+  reading and writing new objects. They MUST NOT be able to delete objects or
+  object versions, or change versioning, lifecycle or lock settings. With
+  versioning on (DB-T2-03), an overwrite that gets past DB-T2-13 still leaves
+  the earlier version in place.
+- **DB-T2-16** Append-only does not override data protection (DB-TP-31). An
+  object MAY be removed or anonymised only when its retention period ends
+  (DB-DP-20, through lifecycle rules, DB-T2-05) or to carry out erasure or
+  restriction (DB-DP-12). Removals MUST be done by a separate role used only
+  for this, and each removal MUST be logged with what, when, why and on what
+  legal basis, without keeping the removed data (Q11).
 
 ## 5. Tier 3: Neo4j (knowledge graph)
 

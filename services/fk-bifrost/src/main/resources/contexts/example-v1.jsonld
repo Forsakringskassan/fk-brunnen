@@ -1,0 +1,21 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@protected": true,
+    "id": "@id",
+    "type": "@type",
+    "dcterms": "http://purl.org/dc/terms/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "ex": "https://example.com/fk-brunnen/vocab#",
+    "isVersionOf": { "@id": "dcterms:isVersionOf", "@type": "@id" },
+    "wasRevisionOf": { "@id": "prov:wasRevisionOf", "@type": "@id" },
+    "generatedAtTime": { "@id": "prov:generatedAtTime", "@type": "xsd:dateTime" },
+    "wasGeneratedBy": { "@id": "prov:wasGeneratedBy", "@type": "@id" },
+    "wasAttributedTo": { "@id": "prov:wasAttributedTo", "@type": "@id" },
+    "Decision": "ex:Decision",
+    "status": "ex:status",
+    "amount": { "@id": "ex:amount", "@type": "xsd:decimal" },
+    "note": "ex:note"
+  }
+}
